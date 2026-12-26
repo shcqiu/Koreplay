@@ -3,6 +3,11 @@ package com.github.tvbox.osc.mobile.data
 import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.bean.VodInfo
 import com.github.tvbox.osc.cache.RoomDataManger
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
+import com.github.tvbox.osc.mobile.data.history.SharedProgress
+import com.github.tvbox.osc.mobile.data.history.WorkIdentity
+import com.github.tvbox.osc.mobile.data.history.episodeNumberOf
+import com.github.tvbox.osc.mobile.data.history.seasonOf
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
@@ -86,6 +91,20 @@ internal object PlaybackHistory {
                     entry.playPosition = position ?: previous?.playPosition?.coerceAtLeast(0L) ?: 0L
                     entry.totalDuration = duration.takeIf { it > 0 } ?: previous?.totalDuration ?: 0L
                     RoomDataManger.insertVodRecord(api, entry.sourceKey, entry)
+                    // 跨源共享表双写（开关关时 store 内部直接返回）
+                    val ep = episodeNumberOf(entry.watchedEpisodeName.orEmpty())
+                        ?: (entry.watchedEpisodeIndex + 1).takeIf { it > 0 }
+                    if (ep != null && entry.playPosition > 0) {
+                        SharedHistoryStore.record(
+                            WorkIdentity(
+                                title = entry.name.orEmpty(),
+                                year = entry.year,
+                                season = seasonOf(entry.name.orEmpty()),
+                            ),
+                            SharedProgress(ep, entry.playPosition, entry.totalDuration, System.currentTimeMillis()),
+                            entry.sourceKey.orEmpty(),
+                        )
+                    }
                 } catch (error: Exception) {
                     android.util.Log.e("PlaybackHistory", "History write failed", error)
                 }

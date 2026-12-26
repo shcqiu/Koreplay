@@ -154,6 +154,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.unit.sp
+import com.github.tvbox.osc.mobile.ui.modern.modernPalette
 import coil3.compose.AsyncImage
 import com.github.tvbox.osc.mobile.data.DetailInfo
 import com.github.tvbox.osc.mobile.data.DetailUiState
@@ -1074,6 +1075,16 @@ private fun IntroTab(
                                 modifier = Modifier.padding(top = ItemTopGap),
                             )
                         }
+                        if (state.sharedResumeHint.isNotBlank() && state.sharedResumeEpisode >= 0) {
+                            Text(
+                                state.sharedResumeHint,
+                                color = modernPalette().accent,
+                                fontSize = 13.sp,
+                                modifier = Modifier
+                                    .padding(start = 16.dp, end = 16.dp, top = ItemTopGap)
+                                    .clickable { onPlay(state.sharedResumeEpisode) },
+                            )
+                        }
                         ModernEpisodeHeader(
                             current = state.currentEpisode,
                             reversed = state.reversed,
@@ -1192,7 +1203,7 @@ private fun IntroTab(
                                         val description = meta.overview.orEmpty()
                                         val still = com.github.tvbox.osc.mobile.tmdb.TmdbApi.getImageUrl(meta.stillPath, "w300")
                                         if (modern) {
-                                            ModernEpisodeCard(label, description, still, selected, playing, pick)
+                                            ModernEpisodeCard(label, description, still, selected, playing, pick, url = episode.url)
                                         } else {
                                             InlineRichEpisodeCell(label, description, still, selected, pick)
                                         }

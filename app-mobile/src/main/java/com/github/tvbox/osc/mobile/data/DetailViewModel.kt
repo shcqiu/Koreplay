@@ -21,6 +21,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import com.github.tvbox.osc.mobile.tmdb.TmdbStore
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
+import com.github.tvbox.osc.mobile.data.history.WorkIdentity
+import com.github.tvbox.osc.mobile.data.history.locateEpisode
+import com.github.tvbox.osc.mobile.data.history.seasonOf
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -386,12 +390,48 @@ class DetailViewModel : ViewModel() {
                 val fallback = playSources.indexOfFirst { it.flag == resumeFlag }
                 val resumeSource = target?.first ?: fallback.coerceAtLeast(0)
                 val episodes = playSources.getOrNull(resumeSource)?.episodes.orEmpty()
-                val startEpisode = target?.second
+                var startEpisode = target?.second
                     ?: resumeIndex.takeIf { record == null && fallback >= 0 && it in episodes.indices }
                     ?: if (episodes.isEmpty()) -1 else 0
                 pendingResumePosition = if (target != null && record != null) record.playPosition.coerceAtLeast(0L) else 0L
                 pendingResumeEpisode = if (pendingResumePosition > 0) startEpisode else -1
                 pendingResumeSource = resumeSource
+                // 跨源共享记录：本源无记录时查共享表。强身份（TMDB）直接续播，
+                // 弱身份（标题+年份）只出提示，用户点击才跳，防误匹配串进度。
+                var sharedHint = ""
+                var sharedHintEpisode = -1
+                var sharedHintPosition = 0L
+                if (record == null && episodes.isNotEmpty()) {
+                    val tmdbInfo = tmdbInfoFor(
+                        resolvedSourceKey, vId,
+                        vodId.takeIf { resolvedSourceKey == sourceKey },
+                    )
+                    val identity = WorkIdentity(
+                        tmdbId = tmdbInfo?.tmdbId?.toLong(),
+                        title = video.name.orEmpty().ifEmpty { openingItem?.name.orEmpty() },
+                        year = video.year,
+                        season = seasonOf(video.name.orEmpty()),
+                    )
+                    val shared = SharedHistoryStore.lookup(identity)
+                    val located = shared?.let {
+                        locateEpisode(episodes.map { e -> e.name }, it.progress)
+                    }
+                    if (shared != null && located != null) {
+                        val pos = if (shared.progress.finished) 0L else shared.progress.positionMs
+                        if (shared.strong) {
+                            pendingResumePosition = pos
+                            pendingResumeEpisode = located
+                            pendingResumeSource = resumeSource
+                            startEpisode = located
+                        } else {
+                            val mins = shared.progress.positionMs / 60000
+                            sharedHint = "疑似同一部剧：已在其他站看到第 ${shared.progress.episode} 集" +
+                                (if (mins > 0) " ${mins} 分钟" else "") + "，点此继续"
+                            sharedHintEpisode = located
+                            sharedHintPosition = pos
+                        }
+                    }
+                }
                 _state.update {
                     it.copy(
                         detailLoading = false,
@@ -416,6 +456,9 @@ class DetailViewModel : ViewModel() {
                         sourceIndex = resumeSource,
                         // 选中态只代表已经实际交给播放器的线路/集；自动播放成功后由 play() 写入。
                         episodeIndex = -1,
+                        sharedResumeHint = sharedHint,
+                        sharedResumeEpisode = sharedHintEpisode,
+                        sharedResumePositionMs = sharedHintPosition,
                         episodeMeta = emptyList(),
                         tmdb = tmdbInfoFor(
                             resolvedSourceKey,
@@ -1001,10 +1044,12 @@ class DetailViewModel : ViewModel() {
             try {
                 // 续播：只有要起的这一集正好是进页面时从 Room 恢复的那一集，才带起播定位，
                 // 用一次即清，手动切集不会带着旧进度。
-                val resumeAt = if (pendingResumeSource == current.sourceIndex && pendingResumeEpisode == episodeIndex) {
-                    pendingResumePosition
-                } else {
-                    0L
+                val resumeAt = when {
+                    pendingResumeSource == current.sourceIndex && pendingResumeEpisode == episodeIndex ->
+                        pendingResumePosition
+                    // 弱身份续播提示被点击时带上共享进度
+                    current.sharedResumeEpisode == episodeIndex -> current.sharedResumePositionMs
+                    else -> 0L
                 }
 
                 // 优先消费 L1/L2 预加载结果（或合并在途解析请求）

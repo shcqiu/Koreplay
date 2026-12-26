@@ -50,6 +50,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.tvbox.osc.mobile.ui.player.PipController
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryPrefs
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
 import com.github.tvbox.osc.mobile.ui.player.FullscreenOrientation
 import com.github.tvbox.osc.mobile.ui.player.PlaybackPrefs
 import com.github.tvbox.osc.util.DanmuHelper
@@ -318,6 +320,30 @@ fun PlaybackSettingScreen(onBack: () -> Unit, onOpenEpisodeRules: () -> Unit = {
                 onCheckedChange = noisyPause::set,
                 divider = false,
             )
+        }
+
+        SettingsGroup(
+            "记录与续播",
+            footer = "共享记录只存本机。关掉后不再写入也不再提示，已有共享记录可用下方按钮清除，各站自己的历史不受影响。",
+        ) {
+            SettingsSwitchRow(
+                title = "跨站源共享播放记录",
+                icon = Icons.Rounded.PlayCircle,
+                iconColor = SettingsTint.Blue,
+                subtitle = "在 A 站看到的进度，换 B 站打开同一部剧时可继续观看",
+                checked = SharedHistoryPrefs.enabled,
+                onCheckedChange = { SharedHistoryPrefs.enabled = it },
+            )
+            SettingsBlock(divider = false) {
+                Text(
+                    "清除共享记录",
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.clickable {
+                        SharedHistoryStore.clear()
+                        Toast.makeText(context, "共享记录已清除", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
         }
 
         SettingsGroup("播放行为") {

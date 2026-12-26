@@ -267,6 +267,10 @@ data class DetailUiState(
     val displayInfo: DetailInfo? = null,
     /** 已收藏 */
     val isFavorite: Boolean = false,
+    /** 弱身份命中的跨源续播提示（疑似同一部剧），用户点击才跳转；空 = 无提示 */
+    val sharedResumeHint: String = "",
+    val sharedResumeEpisode: Int = -1,
+    val sharedResumePositionMs: Long = 0,
     /** 快搜：全站源并发结果按源分组 */
     val quickKeyword: String = "",
     val quickSearching: Boolean = false,
