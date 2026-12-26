@@ -163,6 +163,9 @@ data class PlayRequest(
     val isLive: Boolean = LivePlaybackPolicy.isLiveUrl(url),
     val historyApi: String = "",
     val historyEntry: com.github.tvbox.osc.bean.VodInfo? = null,
+    /** 跨源共享记录用的 TMDB ID（详情页匹配结果），0 = 无匹配走弱身份 */
+    val sharedTmdbId: Int = 0,
+    val sharedSourceName: String = "",
     /** 命中下一集预加载 / 预缓存，首次起播失败时可静默回退实时重解析。 */
     val fromPreload: Boolean = false,
     val preloadEpisodeIndex: Int = -1,

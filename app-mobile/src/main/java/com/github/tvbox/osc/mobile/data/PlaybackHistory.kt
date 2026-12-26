@@ -97,12 +97,13 @@ internal object PlaybackHistory {
                     if (ep != null && entry.playPosition > 0) {
                         SharedHistoryStore.record(
                             WorkIdentity(
+                                tmdbId = request.sharedTmdbId.takeIf { it > 0 }?.toLong(),
                                 title = entry.name.orEmpty(),
                                 year = entry.year,
                                 season = seasonOf(entry.name.orEmpty()),
                             ),
                             SharedProgress(ep, entry.playPosition, entry.totalDuration, System.currentTimeMillis()),
-                            entry.sourceKey.orEmpty(),
+                            request.sharedSourceName.ifBlank { entry.sourceKey.orEmpty() },
                         )
                     }
                 } catch (error: Exception) {

@@ -425,7 +425,7 @@ class DetailViewModel : ViewModel() {
                             startEpisode = located
                         } else {
                             val mins = shared.progress.positionMs / 60000
-                            sharedHint = "疑似同一部剧：已在其他站看到第 ${shared.progress.episode} 集" +
+                            sharedHint = "疑似同一部剧：已在「${shared.sourceName}」看到第 ${shared.progress.episode} 集" +
                                 (if (mins > 0) " ${mins} 分钟" else "") + "，点此继续"
                             sharedHintEpisode = located
                             sharedHintPosition = pos
@@ -943,6 +943,8 @@ class DetailViewModel : ViewModel() {
             },
             historyApi = sourceInfo.historyApi,
             historyEntry = createHistory?.invoke()?.apply { recordEpisode(playSource, episodeIndex) },
+            sharedTmdbId = _state.value.tmdb?.tmdbId ?: 0,
+            sharedSourceName = sourceInfo.sourceName.ifBlank { sourceInfo.sourceKey },
             title = "${sourceInfo.name} · ${episode.name}",
             url = playUrl,
             headers = headers,
