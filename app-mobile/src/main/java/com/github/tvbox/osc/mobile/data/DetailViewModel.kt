@@ -148,6 +148,19 @@ class DetailViewModel : ViewModel() {
     private var pendingResumePosition = 0L
     private var pendingResumeEpisode = -1
     private var pendingResumeSource = -1
+    private var pendingSharedIdentity: WorkIdentity? = null
+
+    /** 弱身份续播提示被点击确认：学习绑定，之后自动续播。 */
+    fun confirmSharedResume() {
+        pendingSharedIdentity?.let { SharedHistoryStore.confirmWeak(it) }
+    }
+
+    /** 弱身份续播提示被否认：记住并隐藏提示。 */
+    fun rejectSharedResume() {
+        pendingSharedIdentity?.let { SharedHistoryStore.rejectWeak(it) }
+        pendingSharedIdentity = null
+        _state.update { it.copy(sharedResumeHint = "", sharedResumeEpisode = -1, sharedResumePositionMs = 0L) }
+    }
 
     /** 演员头像缓存：movie:id / tv:id -> cast，避免重试重复请求 */
     private val tmdbCastCache = HashMap<String, List<DetailTmdbCast>>()
@@ -401,6 +414,7 @@ class DetailViewModel : ViewModel() {
                 var sharedHint = ""
                 var sharedHintEpisode = -1
                 var sharedHintPosition = 0L
+                pendingSharedIdentity = null
                 if (record == null && episodes.isNotEmpty()) {
                     val tmdbInfo = tmdbInfoFor(
                         resolvedSourceKey, vId,
@@ -424,9 +438,15 @@ class DetailViewModel : ViewModel() {
                             pendingResumeSource = resumeSource
                             startEpisode = located
                         } else {
+                            pendingSharedIdentity = identity
                             val mins = shared.progress.positionMs / 60000
-                            sharedHint = "疑似同一部剧：已在「${shared.sourceName}」看到第 ${shared.progress.episode} 集" +
-                                (if (mins > 0) " ${mins} 分钟" else "") + "，点此继续"
+                            val isMovie = episodes.size <= 1
+                            sharedHint = if (isMovie) {
+                                "疑似同一部影片：已在「${shared.sourceName}」看到 ${mins} 分钟，点此继续"
+                            } else {
+                                "疑似同一部剧：已在「${shared.sourceName}」看到第 ${shared.progress.episode} 集" +
+                                    (if (mins > 0) " ${mins} 分钟" else "") + "，点此继续"
+                            }
                             sharedHintEpisode = located
                             sharedHintPosition = pos
                         }

@@ -225,6 +225,8 @@ fun DetailScreen(
     onSelectQuality: (Int) -> Unit = {},
     onSelectEpisode: (Int) -> Unit,
     onPlay: (Int) -> Unit,
+    onConfirmSharedResume: () -> Unit = {},
+    onRejectSharedResume: () -> Unit = {},
     onRefreshLive: (PlayRequest) -> Boolean = { false },
     onPreloadProgress: (android.content.Context, com.github.tvbox.osc.mobile.data.PreloadProgressSnapshot) -> Unit = { _, _ -> },
     onAttachSeamlessDriver: (com.github.tvbox.osc.mobile.data.SeamlessQueueDriver?) -> Unit = {},
@@ -1076,14 +1078,28 @@ private fun IntroTab(
                             )
                         }
                         if (state.sharedResumeHint.isNotBlank() && state.sharedResumeEpisode >= 0) {
-                            Text(
-                                state.sharedResumeHint,
-                                color = modernPalette().accent,
-                                fontSize = 13.sp,
-                                modifier = Modifier
-                                    .padding(start = 16.dp, end = 16.dp, top = ItemTopGap)
-                                    .clickable { onPlay(state.sharedResumeEpisode) },
-                            )
+                            Row(
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = ItemTopGap),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    state.sharedResumeHint,
+                                    color = modernPalette().accent,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f).clickable {
+                                        onConfirmSharedResume()
+                                        onPlay(state.sharedResumeEpisode)
+                                    },
+                                )
+                                Text(
+                                    "不是同一部",
+                                    color = modernPalette().secondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .padding(start = 12.dp)
+                                        .clickable { onRejectSharedResume() },
+                                )
+                            }
                         }
                         ModernEpisodeHeader(
                             current = state.currentEpisode,

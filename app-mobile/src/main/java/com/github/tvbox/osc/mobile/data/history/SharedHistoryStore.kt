@@ -58,14 +58,50 @@ object SharedHistoryStore {
         if (!SharedHistoryPrefs.enabled) return null
         synchronized(lock) {
             val table = load()
-            identity.strongKey?.let { table[it]?.let { e -> return e } }
-            return table[identity.weakKey]
+            identity.strongKey?.let { table[it]?.let { e -> return fresh(e) } }
+            if (isRejected(identity)) return null
+            val weak = table[identity.weakKey] ?: return null
+            val entry = fresh(weak) ?: return null
+            // 已确认过的弱身份升级为强身份行为
+            return if (isConfirmed(identity)) entry.copy(strong = true) else entry
         }
     }
 
     fun clear() {
         synchronized(lock) { Hawk.delete(KEY) }
     }
+
+    private const val KEY_CONFIRMED = "mobileSharedHistoryConfirmed"
+    private const val KEY_REJECTED = "mobileSharedHistoryRejected"
+    private const val EXPIRE_MS = 180L * 24 * 3600 * 1000
+
+    /** 用户确认弱身份匹配正确：之后该弱键按强身份自动续播。年份缺失时不学习，防同名串剧。 */
+    fun confirmWeak(identity: WorkIdentity) {
+        if (identity.year <= 0) return
+        synchronized(lock) {
+            val set = Hawk.get<Set<String>>(KEY_CONFIRMED)?.toMutableSet() ?: mutableSetOf()
+            set += identity.weakKey
+            Hawk.put(KEY_CONFIRMED, set)
+        }
+    }
+
+    fun isConfirmed(identity: WorkIdentity): Boolean =
+        Hawk.get<Set<String>>(KEY_CONFIRMED)?.contains(identity.weakKey) == true
+
+    /** 用户否认弱身份匹配：记住这一对，之后不再提示。 */
+    fun rejectWeak(identity: WorkIdentity) {
+        synchronized(lock) {
+            val set = Hawk.get<Set<String>>(KEY_REJECTED)?.toMutableSet() ?: mutableSetOf()
+            set += identity.weakKey
+            Hawk.put(KEY_REJECTED, set)
+        }
+    }
+
+    fun isRejected(identity: WorkIdentity): Boolean =
+        Hawk.get<Set<String>>(KEY_REJECTED)?.contains(identity.weakKey) == true
+
+    private fun fresh(e: SharedHistoryEntry): SharedHistoryEntry? =
+        e.takeIf { System.currentTimeMillis() - it.progress.updatedAt < EXPIRE_MS }
 
     private fun load(): MutableMap<String, SharedHistoryEntry> {
         val raw = Hawk.get<String>(KEY) ?: return mutableMapOf()
