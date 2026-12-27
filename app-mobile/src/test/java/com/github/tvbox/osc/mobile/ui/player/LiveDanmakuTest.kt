@@ -36,3 +36,33 @@ class LiveDanmakuTest {
         assertTrue(DouyuDanmakuDriver.douyuColor("1") == 0xFF0000)
     }
 }
+
+class LiveDanmakuDriversTest {
+    @Test fun bilibiliPacketRoundTrip() {
+        val body = """{"cmd":"DANMU_MSG","info":[[0,1,25,16711680],"hello"]}"""
+        val bytes = BilibiliDanmakuDriver.packet(5, body.toByteArray()).toByteArray()
+        val packets = BilibiliDanmakuDriver.parsePackets(bytes + bytes)
+        assertEquals(2, packets.size)
+        assertEquals(5, packets[0].second)
+        assertEquals(body, String(packets[0].third, Charsets.UTF_8))
+    }
+
+    @Test fun tarsRoundTrip() {
+        val inner = Tars.Writer().int64(0, 123456789L).bool(1, true)
+            .string(3, "弹幕内容").build()
+        val outer = Tars.Writer().int32(0, 7).bytes(1, inner).build()
+        val cmd = Tars.readFields(outer)
+        assertEquals(7L, cmd[0])
+        val fields = Tars.readFields(cmd[1] as ByteArray)
+        assertEquals(123456789L, fields[0])
+        assertEquals("弹幕内容", fields[3])
+    }
+
+    @Test fun protoRoundTrip() {
+        val frame = Proto.encodeStringField(7, "msg") +
+            Proto.encodeBytesField(8, byteArrayOf(1, 2, 3))
+        val fields = Proto.fields(frame)
+        assertEquals("msg", String(fields[7]!![0] as ByteArray, Charsets.UTF_8))
+        assertTrue((fields[8]!![0] as ByteArray).contentEquals(byteArrayOf(1, 2, 3)))
+    }
+}
