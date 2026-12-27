@@ -21,6 +21,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import com.github.tvbox.osc.mobile.tmdb.TmdbStore
+import com.github.tvbox.osc.mobile.data.history.SharedHistoryStore
+import com.github.tvbox.osc.mobile.data.history.WorkIdentity
+import com.github.tvbox.osc.mobile.data.history.locateEpisode
+import com.github.tvbox.osc.mobile.data.history.seasonOf
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -144,6 +148,30 @@ class DetailViewModel : ViewModel() {
     private var pendingResumePosition = 0L
     private var pendingResumeEpisode = -1
     private var pendingResumeSource = -1
+    private var pendingSharedIdentity: WorkIdentity? = null
+
+    /** 弱身份续播提示被点击确认：学习绑定，之后自动续播。 */
+    fun confirmSharedResume() {
+        val identity = pendingSharedIdentity ?: return
+        val state = _state.value
+        SharedHistoryStore.confirmWeak(identity)
+        pendingResumeEpisode = state.sharedResumeEpisode
+        pendingResumeSource = state.sourceIndex
+        pendingResumePosition = state.sharedResumePositionMs
+        dismissSharedResume()
+        play(pendingResumeEpisode)
+    }
+
+    /** 弱身份续播提示被否认：记住并隐藏提示。 */
+    fun rejectSharedResume() {
+        pendingSharedIdentity?.let { SharedHistoryStore.rejectWeak(it) }
+        dismissSharedResume()
+    }
+
+    private fun dismissSharedResume() {
+        pendingSharedIdentity = null
+        _state.update { it.copy(sharedResumeHint = "", sharedResumeEpisode = -1, sharedResumePositionMs = 0L) }
+    }
 
     /** 演员头像缓存：movie:id / tv:id -> cast，避免重试重复请求 */
     private val tmdbCastCache = HashMap<String, List<DetailTmdbCast>>()
@@ -258,20 +286,37 @@ class DetailViewModel : ViewModel() {
         return true
     }
 
-    fun close() {
+    fun close(keepPlayback: Boolean = false) {
+        _openingItem.value = null
+        endQuickSearch()
+        recommendJob?.cancel()
+        searchJob?.cancel()
+        if (keepPlayback) {
+            // 详情页退入站内小窗：保留正在播放的剧集、在途解析与下一集预载/无缝队列
+            if (detailJob?.isActive == true && _state.value.info == null) {
+                ++detailRequestId
+                detailJob?.cancel()
+            }
+            return
+        }
         episodeMetaJob?.cancel()
         ++detailRequestId
         ++playRequestId
         resolvingTarget = null
         pushRedirects.clear()
         preloader.resetAll(appContextOrNull())
-        endQuickSearch()
-        _openingItem.value = null
         detailJob?.cancel()
-        recommendJob?.cancel()
-        searchJob?.cancel()
         playJob?.cancel()
         linkedDetailJob?.cancel()
+    }
+
+    /** 当 TMDB 等其他播放会话接管播放时清空旧详情页的 inlinePlay，避免返回底层详情页自动重播。 */
+    fun clearInlinePlay() {
+        ++playRequestId
+        playJob?.cancel()
+        resolvingTarget = null
+        preloader.resetAll(appContextOrNull())
+        _state.update { it.copy(inlinePlay = null, resolving = false) }
     }
 
     /** 结束快搜会话：还在跑的源回包直接丢弃 */
@@ -386,12 +431,57 @@ class DetailViewModel : ViewModel() {
                 val fallback = playSources.indexOfFirst { it.flag == resumeFlag }
                 val resumeSource = target?.first ?: fallback.coerceAtLeast(0)
                 val episodes = playSources.getOrNull(resumeSource)?.episodes.orEmpty()
-                val startEpisode = target?.second
+                var startEpisode = target?.second
                     ?: resumeIndex.takeIf { record == null && fallback >= 0 && it in episodes.indices }
                     ?: if (episodes.isEmpty()) -1 else 0
                 pendingResumePosition = if (target != null && record != null) record.playPosition.coerceAtLeast(0L) else 0L
                 pendingResumeEpisode = if (pendingResumePosition > 0) startEpisode else -1
                 pendingResumeSource = resumeSource
+                // 跨源共享记录：本源无记录时查共享表。强身份（TMDB）直接续播，
+                // 弱身份（标题+年份）只出提示，用户点击才跳，防误匹配串进度。
+                var sharedHint = ""
+                var sharedHintEpisode = -1
+                var sharedHintPosition = 0L
+                pendingSharedIdentity = null
+                if (record == null && episodes.isNotEmpty()) {
+                    val tmdbInfo = tmdbInfoFor(
+                        resolvedSourceKey, vId,
+                        vodId.takeIf { resolvedSourceKey == sourceKey },
+                    )
+                    val identity = WorkIdentity(
+                        tmdbId = tmdbInfo?.tmdbId?.toLong(),
+                        title = video.name.orEmpty().ifEmpty { openingItem?.name.orEmpty() },
+                        year = video.year,
+                        season = seasonOf(video.name.orEmpty().ifEmpty { openingItem?.name.orEmpty() }),
+                        movie = tmdbInfo?.isMovie == true,
+                    )
+                    val shared = withContext(Dispatchers.IO) { SharedHistoryStore.lookup(identity) }
+                    if (requestId != detailRequestId) return@launch
+                    val located = shared?.let {
+                        locateEpisode(episodes.map { e -> e.name }, it.progress)
+                    }
+                    if (shared != null && located != null) {
+                        val pos = if (shared.progress.finished) 0L else shared.progress.positionMs
+                        if (shared.strong) {
+                            pendingResumePosition = pos
+                            pendingResumeEpisode = located
+                            pendingResumeSource = resumeSource
+                            startEpisode = located
+                        } else {
+                            pendingSharedIdentity = identity
+                            val mins = shared.progress.positionMs / 60000
+                            val isMovie = episodes.size <= 1
+                            sharedHint = if (isMovie) {
+                                "疑似同一部影片：已在「${shared.sourceName}」看到 ${mins} 分钟，点此继续"
+                            } else {
+                                "疑似同一部剧：已在「${shared.sourceName}」看到第 ${shared.progress.episode} 集" +
+                                    (if (mins > 0) " ${mins} 分钟" else "") + "，点此继续"
+                            }
+                            sharedHintEpisode = located
+                            sharedHintPosition = pos
+                        }
+                    }
+                }
                 _state.update {
                     it.copy(
                         detailLoading = false,
@@ -416,6 +506,9 @@ class DetailViewModel : ViewModel() {
                         sourceIndex = resumeSource,
                         // 选中态只代表已经实际交给播放器的线路/集；自动播放成功后由 play() 写入。
                         episodeIndex = -1,
+                        sharedResumeHint = sharedHint,
+                        sharedResumeEpisode = sharedHintEpisode,
+                        sharedResumePositionMs = sharedHintPosition,
                         episodeMeta = emptyList(),
                         tmdb = tmdbInfoFor(
                             resolvedSourceKey,
@@ -599,6 +692,7 @@ class DetailViewModel : ViewModel() {
     fun selectSource(index: Int) {
         if (index !in _state.value.sources.indices) return
         if (index == _state.value.sourceIndex) return
+        if (pendingSharedIdentity != null) dismissSharedResume()
         val previous = _state.value
         ++playRequestId
         playJob?.cancel()
@@ -900,12 +994,15 @@ class DetailViewModel : ViewModel() {
             },
             historyApi = sourceInfo.historyApi,
             historyEntry = createHistory?.invoke()?.apply { recordEpisode(playSource, episodeIndex) },
+            sharedTmdbId = _state.value.tmdb?.tmdbId ?: 0,
+            sharedSourceName = sourceInfo.sourceName.ifBlank { sourceInfo.sourceKey },
             title = "${sourceInfo.name} · ${episode.name}",
             url = playUrl,
             headers = headers,
             danmaku = result.optString("danmaku").ifBlank {
                 result.optJSONObject("extra")?.optString("danmaku").orEmpty()
             },
+            liveDanmaku = result.optJSONObject("extra")?.optJSONObject("liveDanmaku")?.toString().orEmpty(),
             subtitle = subtitles.firstOrNull()?.url.orEmpty(),
             externalSubtitles = subtitles,
             poster = result.optString("pic").ifBlank {

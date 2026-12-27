@@ -136,6 +136,8 @@ data class PlayRequest(
     val segmentMedia: SegmentMedia? = null,
     /** 弹幕地址或已经拉下来的弹幕内容 */
     var danmaku: String = "",
+    /** 直播实时弹幕订阅票据 JSON（extra.liveDanmaku），空表示无 */
+    var liveDanmaku: String = "",
     /** 外挂字幕地址 */
     var subtitle: String = "",
     /** 播放响应返回的优先封面（音乐/音频源常用） */
@@ -163,6 +165,9 @@ data class PlayRequest(
     val isLive: Boolean = LivePlaybackPolicy.isLiveUrl(url),
     val historyApi: String = "",
     val historyEntry: com.github.tvbox.osc.bean.VodInfo? = null,
+    /** 跨源共享记录用的 TMDB ID（详情页匹配结果），0 = 无匹配走弱身份 */
+    val sharedTmdbId: Int = 0,
+    val sharedSourceName: String = "",
     /** 命中下一集预加载 / 预缓存，首次起播失败时可静默回退实时重解析。 */
     val fromPreload: Boolean = false,
     val preloadEpisodeIndex: Int = -1,
@@ -267,6 +272,10 @@ data class DetailUiState(
     val displayInfo: DetailInfo? = null,
     /** 已收藏 */
     val isFavorite: Boolean = false,
+    /** 弱身份命中的跨源续播提示（疑似同一部剧），用户点击才跳转；空 = 无提示 */
+    val sharedResumeHint: String = "",
+    val sharedResumeEpisode: Int = -1,
+    val sharedResumePositionMs: Long = 0,
     /** 快搜：全站源并发结果按源分组 */
     val quickKeyword: String = "",
     val quickSearching: Boolean = false,
